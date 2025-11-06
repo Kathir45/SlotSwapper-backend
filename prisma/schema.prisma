@@ -1,0 +1,193 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String
+  trustScore Float   @default(100.0)
+  totalSwaps Int     @default(0)
+  completedSwaps Int @default(0)
+  
+  // Google Calendar Integration
+  googleCalendarEnabled Boolean @default(false)
+  googleAccessToken String?
+  googleRefreshToken String?
+  googleTokenExpiry DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  events           Event[]
+  sentSwapRequests SwapRequest[] @relation("SentSwapRequests")
+  receivedSwapRequests SwapRequest[] @relation("ReceivedSwapRequests")
+  swapChainParticipations SwapChainParticipant[]
+  teamMemberships  TeamMember[]
+
+  @@map("users")
+}
+
+enum EventStatus {
+  BUSY
+  SWAPPABLE
+  SWAP_PENDING
+}
+
+model Event {
+  id        String      @id @default(uuid())
+  title     String
+  startTime DateTime
+  endTime   DateTime
+  status    EventStatus @default(BUSY)
+  userId    String
+  
+  // Google Calendar Integration
+  googleCalendarId String?
+  googleEventId String?
+  
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  // Relations
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  offeredSwapRequests SwapRequest[] @relation("OfferedSlot")
+  desiredSwapRequests SwapRequest[] @relation("DesiredSlot")
+
+  @@index([userId])
+  @@index([status])
+  @@map("events")
+}
+
+enum SwapRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+model SwapRequest {
+  id              String            @id @default(uuid())
+  requesterId     String
+  receiverId      String
+  mySlotId        String
+  theirSlotId     String
+  status          SwapRequestStatus @default(PENDING)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  // Relations
+  requester   User  @relation("SentSwapRequests", fields: [requesterId], references: [id], onDelete: Cascade)
+  receiver    User  @relation("ReceivedSwapRequests", fields: [receiverId], references: [id], onDelete: Cascade)
+  mySlot      Event @relation("OfferedSlot", fields: [mySlotId], references: [id], onDelete: Cascade)
+  theirSlot   Event @relation("DesiredSlot", fields: [theirSlotId], references: [id], onDelete: Cascade)
+
+  @@index([requesterId])
+  @@index([receiverId])
+  @@index([status])
+  @@map("swap_requests")
+}
+
+enum SwapChainStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+model SwapChain {
+  id          String          @id @default(uuid())
+  status      SwapChainStatus @default(PENDING)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  expiresAt   DateTime        // Chain expires if not all parties accept
+
+  // Relations
+  participants SwapChainParticipant[]
+
+  @@map("swap_chains")
+}
+
+model SwapChainParticipant {
+  id              String  @id @default(uuid())
+  chainId         String
+  userId          String
+  givesEventId    String  // Event this user gives
+  receivesEventId String  // Event this user receives
+  hasAccepted     Boolean @default(false)
+  acceptedAt      DateTime?
+
+  // Relations
+  chain         SwapChain @relation(fields: [chainId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([chainId, userId])
+  @@index([chainId])
+  @@index([userId])
+  @@map("swap_chain_participants")
+}
+
+enum TeamRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model Team {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  members     TeamMember[]
+  events      TeamEvent[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  id        String   @id @default(uuid())
+  teamId    String
+  userId    String
+  role      TeamRole @default(MEMBER)
+  joinedAt  DateTime @default(now())
+
+  // Relations
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@index([teamId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+model TeamEvent {
+  id          String   @id @default(uuid())
+  teamId      String
+  title       String
+  description String?
+  startTime   DateTime
+  endTime     DateTime
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+  @@map("team_events")
+}
